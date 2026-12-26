@@ -58,12 +58,21 @@ impl TrustConfig {
 
     /// Returns `true` when every field is finite and within a reasonable range.
     pub fn is_valid(&self) -> bool {
-        self.positive_weight.is_finite() && self.positive_weight >= 0.0
-            && self.negative_weight.is_finite() && self.negative_weight >= 0.0
-            && self.max_trust.is_finite() && self.max_trust > 0.0 && self.max_trust <= 1.0
-            && self.decay_per_hour.is_finite() && self.decay_per_hour >= 0.0
-            && self.none_threshold.is_finite() && self.none_threshold >= 0.0 && self.none_threshold <= 1.0
-            && self.trusted_threshold.is_finite() && self.trusted_threshold >= 0.0 && self.trusted_threshold <= 1.0
+        self.positive_weight.is_finite()
+            && self.positive_weight >= 0.0
+            && self.negative_weight.is_finite()
+            && self.negative_weight >= 0.0
+            && self.max_trust.is_finite()
+            && self.max_trust > 0.0
+            && self.max_trust <= 1.0
+            && self.decay_per_hour.is_finite()
+            && self.decay_per_hour >= 0.0
+            && self.none_threshold.is_finite()
+            && self.none_threshold >= 0.0
+            && self.none_threshold <= 1.0
+            && self.trusted_threshold.is_finite()
+            && self.trusted_threshold >= 0.0
+            && self.trusted_threshold <= 1.0
     }
 }
 
@@ -93,9 +102,17 @@ pub struct TrustTable {
     entries: Vec<TrustEntry>,
 }
 
+impl Default for TrustTable {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl TrustTable {
     pub fn new() -> Self {
-        Self { entries: Vec::new() }
+        Self {
+            entries: Vec::new(),
+        }
     }
 
     /// Returns the current trust score for an agent, or `-1.0` if unknown
@@ -121,19 +138,27 @@ impl TrustTable {
                 if e.revoked {
                     return;
                 }
-                let delta = if positive { cfg.positive_weight } else { -cfg.negative_weight };
+                let delta = if positive {
+                    cfg.positive_weight
+                } else {
+                    -cfg.negative_weight
+                };
                 e.score = (e.score + delta).clamp(0.0, cfg.max_trust);
                 if positive {
-                    e.positive += 1;
+                    e.positive = e.positive.saturating_add(1);
                 } else {
-                    e.negative += 1;
+                    e.negative = e.negative.saturating_add(1);
                 }
-                e.observations += 1;
+                e.observations = e.observations.saturating_add(1);
                 e.last_seen = now;
                 e.max_trust = cfg.max_trust;
             }
             None => {
-                let initial = if positive { cfg.positive_weight } else { -cfg.negative_weight };
+                let initial = if positive {
+                    cfg.positive_weight
+                } else {
+                    -cfg.negative_weight
+                };
                 let score = initial.clamp(0.0, cfg.max_trust);
                 self.entries.push(TrustEntry {
                     agent_id: id,
@@ -155,6 +180,19 @@ impl TrustTable {
         if let Some(e) = self.entries.iter_mut().find(|e| e.agent_id == id) {
             e.revoked = true;
             e.score = -1.0;
+        } else {
+            // Remember it, so that later observations are refused.
+            self.entries.push(TrustEntry {
+                agent_id: id,
+                score: -1.0,
+                positive: 0,
+                negative: 0,
+                observations: 0,
+                revoked: true,
+                created: 0,
+                last_seen: 0,
+                max_trust: 0.0,
+            });
         }
     }
 
@@ -198,8 +236,16 @@ impl TrustTable {
     /// Returns the `n` most-trusted entries sorted descending by score.
     /// Entries with non-finite scores are excluded.
     pub fn most_trusted(&self, n: usize) -> Vec<&TrustEntry> {
-        let mut sorted: Vec<&TrustEntry> = self.entries.iter().filter(|e| e.score.is_finite()).collect();
-        sorted.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
+        let mut sorted: Vec<&TrustEntry> = self
+            .entries
+            .iter()
+            .filter(|e| e.score.is_finite())
+            .collect();
+        sorted.sort_by(|a, b| {
+            b.score
+                .partial_cmp(&a.score)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
         sorted.truncate(n);
         sorted
     }
@@ -207,8 +253,16 @@ impl TrustTable {
     /// Returns the `n` least-trusted entries sorted ascending by score.
     /// Entries with non-finite scores are excluded.
     pub fn least_trusted(&self, n: usize) -> Vec<&TrustEntry> {
-        let mut sorted: Vec<&TrustEntry> = self.entries.iter().filter(|e| e.score.is_finite()).collect();
-        sorted.sort_by(|a, b| a.score.partial_cmp(&b.score).unwrap_or(std::cmp::Ordering::Equal));
+        let mut sorted: Vec<&TrustEntry> = self
+            .entries
+            .iter()
+            .filter(|e| e.score.is_finite())
+            .collect();
+        sorted.sort_by(|a, b| {
+            a.score
+                .partial_cmp(&b.score)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
         sorted.truncate(n);
         sorted
     }
@@ -418,7 +472,7 @@ mod tests {
         let mut t = TrustTable::new();
         let c = cfg();
         t.observe(1, false, &c, 100); // score = 0.0
-        t.observe(1, true, &c, 200);  // score = 0.1
+        t.observe(1, true, &c, 200); // score = 0.1
         assert!((t.score(1) - 0.1).abs() < 1e-9);
     }
 
@@ -647,7 +701,14 @@ mod tests {
 
     #[test]
     fn config_new_replaces_inf_with_defaults() {
-        let c = TrustConfig::new(f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::INFINITY, f64::INFINITY, f64::INFINITY);
+        let c = TrustConfig::new(
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::INFINITY,
+            f64::INFINITY,
+            f64::INFINITY,
+            f64::INFINITY,
+        );
         let d = TrustConfig::default();
         assert!((c.positive_weight - d.positive_weight).abs() < 1e-9);
         assert!((c.negative_weight - d.negative_weight).abs() < 1e-9);
@@ -769,10 +830,11 @@ mod tests {
     // ─── Additional functional tests ────────────────────────────────────
 
     #[test]
-    fn revoke_nonexistent_agent_is_noop() {
+    fn revoke_nonexistent_agent_is_remembered() {
         let mut t = TrustTable::new();
         t.revoke(999); // should not panic
-        assert_eq!(t.count(), 0);
+        assert_eq!(t.count(), 1);
+        assert_eq!(t.score(999), -1.0);
     }
 
     #[test]
@@ -984,7 +1046,11 @@ mod tests {
             t.observe(1, true, &c, 100);
         }
         // Corrupt the score
-        t.entries.iter_mut().find(|e| e.agent_id == 1).unwrap().score = f64::NAN;
+        t.entries
+            .iter_mut()
+            .find(|e| e.agent_id == 1)
+            .unwrap()
+            .score = f64::NAN;
         assert!(!t.is_trusted(1, &c));
         assert_eq!(t.count_trusted(&c), 0);
     }
@@ -1056,7 +1122,11 @@ mod tests {
         // Agent 2 has a low score
         t.observe(2, true, &c, 100);
         // Corrupt agent 2's score to NaN
-        t.entries.iter_mut().find(|e| e.agent_id == 2).unwrap().score = f64::NAN;
+        t.entries
+            .iter_mut()
+            .find(|e| e.agent_id == 2)
+            .unwrap()
+            .score = f64::NAN;
         // Only agent 1 should appear in results
         let top = t.most_trusted(10);
         assert_eq!(top.len(), 1);
@@ -1070,7 +1140,11 @@ mod tests {
         t.observe(1, true, &c, 100);
         t.observe(2, true, &c, 100);
         // Corrupt agent 2's score
-        t.entries.iter_mut().find(|e| e.agent_id == 2).unwrap().score = f64::INFINITY;
+        t.entries
+            .iter_mut()
+            .find(|e| e.agent_id == 2)
+            .unwrap()
+            .score = f64::INFINITY;
         let bottom = t.least_trusted(10);
         assert_eq!(bottom.len(), 1);
         assert_eq!(bottom[0].agent_id, 1);
@@ -1134,3 +1208,61 @@ mod tests {
         assert!(!c.is_valid());
     }
 }
+
+#[cfg(test)]
+mod model_tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    #[test]
+    fn revoking_an_agent_not_yet_seen_is_permanent() {
+        let cfg = TrustConfig::default();
+        let mut t = TrustTable::new();
+        t.revoke(42);
+        for _ in 0..20 {
+            t.observe(42, true, &cfg, 1);
+        }
+        assert_eq!(t.score(42), -1.0);
+        assert!(!t.is_trusted(42, &cfg));
+    }
+
+    #[test]
+    fn matches_a_plain_model() {
+        let cfg = TrustConfig::default();
+        let mut t = TrustTable::new();
+        // id -> score, or None once revoked
+        let mut model: HashMap<u16, Option<f64>> = HashMap::new();
+        let mut seed = 11u64;
+        for now in 0..20_000 {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+            let (op, id) = ((seed >> 33) % 100, ((seed >> 50) % 5) as u16);
+            match op {
+                0 => {
+                    t.revoke(id);
+                    model.insert(id, None);
+                }
+                1..=5 => {
+                    t.decay(&cfg, 3.0);
+                    for s in model.values_mut().flatten() {
+                        *s *= 0.99f64.powf(3.0);
+                    }
+                }
+                _ => {
+                    let up = op % 3 != 0;
+                    t.observe(id, up, &cfg, now);
+                    let delta = if up { 0.1 } else { -0.3 };
+                    let slot = model.entry(id).or_insert(Some(0.0));
+                    *slot = slot.map(|s| (s + delta).clamp(0.0, 0.95));
+                }
+            }
+            for id in 0..5 {
+                let want = model.get(&id).copied().flatten().unwrap_or(-1.0);
+                assert!((t.score(id) - want).abs() < 1e-9, "step {now} id {id}");
+            }
+        }
+    }
+}
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
