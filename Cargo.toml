@@ -1,4 +1,8 @@
 [package]
 name = "flux-trust"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
+license = "MIT"
+description = "A table of trust scores: add on good observations, subtract on bad ones, decay on request, revoke."
+repository = "https://github.com/SuperInstance/flux-trust"
+exclude = ["for-fleet/", ".github/"]
