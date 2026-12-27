@@ -1,4 +1,6 @@
-/// Trust scoring with Bayesian updates, temporal decay, and revocation.
+#![doc = include_str!("../README.md")]
+#![forbid(unsafe_code)]
+/// Trust scoring with additive updates, temporal decay, and revocation.
 ///
 /// Each agent gets a score in `[0, max_trust]`. Positive observations push
 /// the score up, negative observations pull it down. Scores decay over time.
@@ -124,7 +126,7 @@ impl TrustTable {
             .map_or(-1.0, |e| if e.score.is_finite() { e.score } else { -1.0 })
     }
 
-    /// Record a positive or negative observation and apply a Bayesian-style update.
+    /// Record a positive or negative observation and apply the additive update.
     ///
     /// If `cfg` contains NaN / Inf values the operation is a no-op to prevent
     /// trust-poisoning.
@@ -1262,7 +1264,3 @@ mod model_tests {
         }
     }
 }
-
-#[cfg(doctest)]
-#[doc = include_str!("../README.md")]
-struct ReadmeDoctests;
